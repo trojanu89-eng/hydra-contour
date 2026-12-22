@@ -104,6 +104,20 @@ $client = [ordered]@{
 $clientJson = $client | ConvertTo-Json
 [IO.File]::WriteAllText((Join-Path $root 'client.json'), $clientJson, (New-Object System.Text.UTF8Encoding($false)))
 
+$xrayCfg = [ordered]@{
+    log = @{ loglevel = 'warning' }
+    inbounds = @(
+        @{ tag = 'socks-in'; listen = '127.0.0.1'; port = 20808; protocol = 'socks'; settings = @{ auth = 'noauth'; udp = $true } },
+        @{ tag = 'http-in'; listen = '127.0.0.1'; port = 20809; protocol = 'http'; settings = @{} }
+    )
+    outbounds = @(
+        @{ tag = 'proxy'; protocol = 'freedom' },
+        @{ tag = 'direct'; protocol = 'freedom' },
+        @{ tag = 'block'; protocol = 'blackhole' }
+    )
+    routing = @{ domainStrategy = 'AsIs'; rules = @(@{ type = 'field'; ip = @('127.0.0.0/8','10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','169.254.0.0/16','::1/128','fc00::/7','fe80::/10'); outboundTag = 'direct' }) }
+}
+
 if ($GatewayInterface) {
     $stream = [ordered]@{ sockopt = @{ interface = $GatewayInterface } }
     $xrayCfg.outbounds[0] = @{ tag = 'proxy'; protocol = 'freedom'; settings = @{ domainStrategy = 'UseIP' }; streamSettings = $stream }
