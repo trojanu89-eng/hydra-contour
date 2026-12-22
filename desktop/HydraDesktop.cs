@@ -21,6 +21,9 @@ class HydraDesktop
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hWnd, out RECT rect);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
     delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
     [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
 
@@ -39,7 +42,8 @@ class HydraDesktop
                 case "info": return Info();
                 case "screenshot": return Screenshot(args.Length > 1 ? args[1] : Path.Combine(Path.GetTempPath(), "opencode", "screen.png"));
                 case "windows": return Windows();
-                case "focus": return Focus(args.Length > 1 ? args[1] : "");
+                case "focus": return Focus(args.Length > 1 ? args[1] : "", true);
+                case "minimize": return Focus(args.Length > 1 ? args[1] : "", false);
                 case "move": Require(args, 3); SetCursorPos(int.Parse(args[1]), int.Parse(args[2])); Console.WriteLine("OK"); return 0;
                 case "click": return Click(args);
                 case "type": case "paste": Require(args, 2); return Paste(string.Join(" ", args, 1, args.Length - 1));
@@ -121,7 +125,7 @@ class HydraDesktop
         return 0;
     }
 
-    static int Focus(string key)
+    static int Focus(string key, bool activate)
     {
         uint pidTarget = 0; uint.TryParse(key, out pidTarget);
         IntPtr found = IntPtr.Zero;
@@ -138,9 +142,21 @@ class HydraDesktop
             return true;
         }, IntPtr.Zero);
         if (found == IntPtr.Zero) { Console.Error.WriteLine("window not found"); return 1; }
+        if (!activate)
+        {
+            ShowWindow(found, 6);
+            Console.WriteLine("OK minimized " + WindowTitle(found));
+            return 0;
+        }
         ShowWindow(found, 9);
+        keybd_event(0x12, 0, 0, UIntPtr.Zero);
+        keybd_event(0x12, 0, 2, UIntPtr.Zero);
+        SetWindowPos(found, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002);
+        BringWindowToTop(found);
         SetForegroundWindow(found);
-        Thread.Sleep(150);
+        SetWindowPos(found, new IntPtr(-2), 0, 0, 0, 0, 0x0001 | 0x0002);
+        SetForegroundWindow(found);
+        Thread.Sleep(200);
         Console.WriteLine("OK " + WindowTitle(found));
         return 0;
     }

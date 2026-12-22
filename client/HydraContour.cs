@@ -575,7 +575,7 @@ namespace HydraContourApp
                 };
                 outbounds.Add(new Dictionary<string, object> {
                     {"tag", "proxy"}, {"protocol", "freedom"},
-                    {"settings", new Dictionary<string, object> {{"domainStrategy", "UseIP"}}},
+                    {"settings", new Dictionary<string, object> {{"domainStrategy", "ForceIPv4"}}},
                     {"streamSettings", gwStream}
                 });
             }
@@ -619,6 +619,13 @@ namespace HydraContourApp
                 {"log", new Dictionary<string, object> {{"loglevel", "warning"}}},
                 {"inbounds", inbounds}, {"outbounds", outbounds}, {"routing", routing}
             };
+            if (useGateway)
+            {
+                root["dns"] = new Dictionary<string, object> {
+                    {"servers", new string[] {"https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"}},
+                    {"queryStrategy", "UseIPv4"}
+                };
+            }
             File.WriteAllText(xrayCfgPath, ser.Serialize(root), new UTF8Encoding(false));
         }
 
