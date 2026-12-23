@@ -48,13 +48,19 @@ proxy_ok=0
 code=$(curl -s -m 8 --noproxy '*' --socks5-hostname 127.0.0.1:11091 -o /dev/null -w '%{http_code}' https://1.1.1.1/cdn-cgi/trace 2>/dev/null || true)
 if [ "$code" = "200" ]; then proxy_ok=1; fi
 
-# 4. Syncthing inside proot (host kernel sees the process)
+# 4. Syncthing inside a PERSISTENT proot session (proot --kill-on-exit kills children
+#    when a short-lived proot exits, so keep a holder tmux session alive).
+if ! tmux has-session -t hydra-mesh-st 2>/dev/null; then
+  tmux new-session -d -s hydra-mesh-st "proot-distro login ubuntu -- bash -lc '/root/bin/syncthing-ensure.sh >/dev/null 2>&1; while true; do sleep 120; /root/bin/syncthing-ensure.sh >/dev/null 2>&1; done'" >/dev/null 2>&1 || true
+  add_event "started persistent syncthing proot session"
+  sleep 6
+fi
 syn_ok=0
 if pgrep -f 'syncthing serve' >/dev/null 2>&1; then syn_ok=1; fi
 
 if [ "$proxy_ok" -eq 0 ] || [ "$syn_ok" -eq 0 ]; then
-  timeout 55 proot-distro login ubuntu -- bash -lc '/root/bin/vpn-ensure.sh >/dev/null 2>&1 || true; /root/bin/syncthing-ensure.sh >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
-  add_event "healed proot vpn/syncthing (proxy_ok=$proxy_ok syn_ok=$syn_ok)"
+  timeout 40 proot-distro login ubuntu -- bash -lc '/root/bin/vpn-ensure.sh >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
+  add_event "healed proot vpn (proxy_ok=$proxy_ok syn_ok=$syn_ok)"
   code=$(curl -s -m 8 --noproxy '*' --socks5-hostname 127.0.0.1:11091 -o /dev/null -w '%{http_code}' https://1.1.1.1/cdn-cgi/trace 2>/dev/null || true)
   [ "$code" = "200" ] && proxy_ok=1
   pgrep -f 'syncthing serve' >/dev/null 2>&1 && syn_ok=1
