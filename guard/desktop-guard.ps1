@@ -117,7 +117,7 @@ if (-not $directOk) { $events += "WARN direct internet check http=$directCode" }
 $wifiSig = -1
 try {
     $wi = (& netsh wlan show interfaces 2>$null) -join "`n"
-    if ($wi -match '(?im)^\s*(?:Signal|Сигнал)\s*:\s*(\d+)\s*%') { $wifiSig = [int]$Matches[1] }
+    if ($wi -match '(?m)^[^:\r\n]+:\s*(\d+)\s*%\s*$') { $wifiSig = [int]$Matches[1] }
     if ($wifiSig -ge 0 -and $wifiSig -lt 25) { $events += "WARN Wi-Fi signal low: $wifiSig%" }
 } catch { }
 
