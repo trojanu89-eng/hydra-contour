@@ -74,6 +74,7 @@ curl.exe -x http://127.0.0.1:20809 https://1.1.1.1/cdn-cgi/trace   # ip=192.177.
 - `tools/hydra-say.ps1` — озвучка через Windows SAPI (голоса ru-RU/en-US), `tools/hydra-hear.ps1` — распознавание речи с микрофона.
 - `tools/HydraDesktop.cs` — `hydra-desktop.exe`: скриншот, окна, фокус/сворачивание, клик, ввод текста, клавиши, буфер обмена.
 - `tools/hydra-admin.ps1` — выполнение команд с правами администратора через очередь `\Hydra\AdminWorker` (без повторного UAC).
+- `guard/` — **HydraGuard**: самовосстановление интернета и защищённой сети на Windows, VPS и Termux (см. `guard/README.md`).
 - `multi-agent/HERMES-ROUTER.md` — распределение задач по субагентам (explore/analyst/coder/tester/security) и бесплатным/дешёвым моделям.
 
 ## Документация
