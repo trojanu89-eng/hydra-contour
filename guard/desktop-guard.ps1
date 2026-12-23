@@ -113,6 +113,14 @@ try { $directCode = (& curl.exe -sS -m 6 -o NUL -w '%{http_code}' https://1.1.1.
 $directOk = ($directCode -match '^[23][0-9][0-9]$')
 if (-not $directOk) { $events += "WARN direct internet check http=$directCode" }
 
+# 7. Wi-Fi signal strength (Windows Wi-Fi adapter)
+$wifiSig = -1
+try {
+    $wi = (& netsh wlan show interfaces 2>$null) -join "`n"
+    if ($wi -match '(?im)^\s*(?:Signal|Сигнал)\s*:\s*(\d+)\s*%') { $wifiSig = [int]$Matches[1] }
+    if ($wifiSig -ge 0 -and $wifiSig -lt 25) { $events += "WARN Wi-Fi signal low: $wifiSig%" }
+} catch { }
+
 # 7. BE3600 gateway reachability
 $gwOk = $false
 try { $gwOk = Test-Connection -ComputerName 192.168.2.1 -Count 1 -Quiet -ErrorAction SilentlyContinue } catch { }
@@ -144,7 +152,7 @@ try {
 } catch { }
 
 # 9. Log only on state change + hourly heartbeat
-$summary = "syncthing=$synOk app=$appOk worker=$workerState proxyEnabled=$proxyEnabled proxyOk=$proxyOk proxyIp=$proxyIp directOk=$directOk directHttp=$directCode gateway=$gwOk"
+$summary = "syncthing=$synOk app=$appOk worker=$workerState proxyEnabled=$proxyEnabled proxyOk=$proxyOk proxyIp=$proxyIp directOk=$directOk directHttp=$directCode gateway=$gwOk wifiSignal=$wifiSig"
 $prev = ''
 try { if (Test-Path -LiteralPath $stateFile) { $prev = (Get-Content -LiteralPath $stateFile -Raw -ErrorAction SilentlyContinue).Trim() } } catch { }
 $changed = ($summary -ne $prev)

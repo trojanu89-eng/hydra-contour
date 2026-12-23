@@ -328,8 +328,39 @@ def make_handler(mesh):
             self.end_headers()
             self.wfile.write(b)
         def do_GET(self):
-            if not self._auth(): return self._json(401, {"error": "unauthorized"})
             u = urllib.parse.urlparse(self.path)
+            # Public minimal liveness + dashboard (NO secrets / tokens / IPs).
+            if u.path in ("/healthz", "/health"):
+                return self._json(200, {"ok": True, "service": "hydra-mesh", "time": mesh.now()})
+            if u.path in ("/", "/status", "/status.json"):
+                hb = mesh.read_heartbeats(); nodes = mesh.nodes()
+                now = datetime.now(timezone.utc)
+                out = []
+                for k, v in nodes.items():
+                    h = hb.get(k); age = None
+                    if h and h.get("time"):
+                        try:
+                            t = datetime.strptime(h["time"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+                            age = int((now - t).total_seconds())
+                        except Exception: pass
+                    out.append({"name": k, "role": v.get("role"), "online": age is not None and age < 300, "age_s": age})
+                if u.path == "/status.json":
+                    return self._json(200, {"ok": True, "service": "hydra-mesh", "time": mesh.now(), "nodes": out})
+                rows = "".join("<tr><td>%s</td><td>%s</td><td class=%s>%s</td><td>%s</td></tr>" %
+                               (n["name"], n["role"] or "", "on" if n["online"] else "off",
+                                "ONLINE" if n["online"] else "offline",
+                                ("%ss ago" % n["age_s"]) if n["age_s"] is not None else "no heartbeat") for n in out)
+                html = """<!doctype html><html><head><meta charset=utf-8><meta http-equiv=refresh content=30>
+<title>Hydra Mesh Status</title><style>body{background:#0f1115;color:#e6e6e6;font-family:Segoe UI,Arial;padding:24px}
+table{border-collapse:collapse;width:100%%;max-width:820px}td,th{padding:10px 14px;border-bottom:1px solid #2a2f3a;text-align:left}
+.on{color:#38d39f;font-weight:700}.off{color:#ff6b6b;font-weight:700}h1{font-size:22px}</style></head>
+<body><h1>Hydra Mesh — статус контура</h1><p>Обновлено: %s UTC · автообновление 30 с</p>
+<table><tr><th>Голова</th><th>Роль</th><th>Статус</th><th>Heartbeat</th></tr>%s</table>
+<p style="color:#8b93a1;margin-top:18px">Публичная страница без секретов. API: /v1/status (Bearer), /healthz</p></body></html>""" % (mesh.now(), rows)
+                b = html.encode("utf-8")
+                self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
+            if not self._auth(): return self._json(401, {"error": "unauthorized"})
             if u.path in ("/v1/status", "/health"):
                 hb = mesh.read_heartbeats()
                 nodes = mesh.nodes()

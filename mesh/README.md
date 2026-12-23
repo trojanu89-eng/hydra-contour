@@ -40,6 +40,12 @@ proot-distro login ubuntu -- python3 /data/data/com.termux/files/home/bin/hydra_
   --root /root/.config/opencode/hydra-mesh agent --once --head oneplus-13t
 ```
 
+## Публичный статус и многопоточный self-test
+- `https://192.177.26.105:18555/` — HTML-дашборд «кто в сети» (без секретов, автообновление 30 с);
+  `/status.json`, `/healthz` — публичные; `/v1/status`, `/v1/nodes`, `/v1/send` — требуют Bearer-токен.
+- `python hydra_swarm.py scenarios` — параллельная проверка всех сценариев (API, hydra, desktop, phone,
+  туннель, модели, vault) за ~8 секунд, отчёт в `hydra-mesh/test-report.json` (см. `mesh/SWARM.md`).
+
 ## HTTPS API (hydra:18555)
 ```bash
 curl -k -H "Authorization: Bearer <токен>" https://192.177.26.105:18555/v1/status

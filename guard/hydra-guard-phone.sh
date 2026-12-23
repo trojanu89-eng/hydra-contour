@@ -81,7 +81,11 @@ done
 # 6. Overall phone internet through current encrypted VPN/local proxy
 inet_ok=0
 if curl -s -m 6 https://1.1.1.1/cdn-cgi/trace 2>/dev/null | grep -q '^ip='; then inet_ok=1; fi
-if [ "$inet_ok" -eq 0 ]; then add_event "WARN phone internet check failed"; fi
+if [ "$inet_ok" -eq 0 ]; then
+  add_event "WARN phone internet check failed -> switching encrypted echelons"
+  timeout 45 proot-distro login ubuntu -- bash -lc '/root/bin/proxy-ens.sh >/dev/null 2>&1 || true; /root/bin/vpn-ensure.sh >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
+  if curl -s -m 6 https://1.1.1.1/cdn-cgi/trace 2>/dev/null | grep -q '^ip='; then inet_ok=1; add_event "phone internet recovered via echelons"; fi
+fi
 
 # 7. Disk space safety: keep free space above Syncthing minimum (1%)
 avail_kb=$(df -P /data 2>/dev/null | awk 'NR==2{print $4}')

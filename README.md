@@ -75,6 +75,7 @@ curl.exe -x http://127.0.0.1:20809 https://1.1.1.1/cdn-cgi/trace   # ip=192.177.
 - `tools/HydraDesktop.cs` — `hydra-desktop.exe`: скриншот, окна, фокус/сворачивание, клик, ввод текста, клавиши, буфер обмена.
 - `tools/hydra-admin.ps1` — выполнение команд с правами администратора через очередь `\Hydra\AdminWorker` (без повторного UAC).
 - `guard/` — **HydraGuard**: самовосстановление интернета и защищённой сети на Windows, VPS и Termux (см. `guard/README.md`).
+- `mesh/` — **Hydra Mesh**: зашифрованная управляющая сеть между головами (VPS, Desktop, OnePlus, BE3600), HTTPS API с Bearer-токеном, AES+HMAC задания, vault для API-ключей, реестр сменных нейросетевых голов, провижининг новых серверов и скрипт развития (см. `mesh/README.md`, `mesh/SWARM.md`).
 - `multi-agent/HERMES-ROUTER.md` — распределение задач по субагентам (explore/analyst/coder/tester/security) и бесплатным/дешёвым моделям.
 
 ## Документация
