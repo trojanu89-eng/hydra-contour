@@ -1,0 +1,18 @@
+[
+  {
+    "id": "tokenharbor",
+    "provider": "th",
+    "models": ["deepseek-v4.1-flash:free", "deepseek-v4-flash:free", "mimo-v2.6-flash:free"],
+    "cost": "free",
+    "role": "primary-free (replaceable)"
+  },
+  {"id": "google-gemini", "provider": "google", "models": ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-flash-latest"], "cost": "free-tier", "transport": "local relay 127.0.0.1:11908"},
+  {"id": "cerebras", "provider": "cerebras", "models": ["gpt-oss-120b", "qwen-3.8-27b"], "cost": "free-tier"},
+  {"id": "cloudflare", "provider": "cloudflare", "models": ["cf-gpt-oss-120b", "cf-glm-4.7-flash"], "cost": "free-tier"},
+  {"id": "zai", "provider": "zai", "models": ["glm-4.5-flash", "glm-4.7-flash"], "cost": "free-tier"},
+  {"id": "cohere", "provider": "cohere", "models": ["command-r", "command-r-plus"], "cost": "free-tier"},
+  {"id": "fcm-local", "provider": "fcm", "base": "http://127.0.0.1:19280/v1", "models": ["fcm:free"], "cost": "free-router"},
+  {"id": "ollama-local", "provider": "ollama-local", "base": "http://127.0.0.1:11434/v1", "models": ["qwen2.5-coder:1.5b"], "cost": "local-offline"},
+  {"id": "g4f-local", "provider": "g4f-local", "base": "http://127.0.0.1:1337/v1", "models": ["gpt-4o", "deepseek-r1"], "cost": "free-local"},
+  {"id": "opencode-go", "provider": "opencode-go", "models": ["deepseek-v4.1-flash"], "cost": "fallback-only", "role": "replaceable-last-resort"}
+]

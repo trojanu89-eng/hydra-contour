@@ -87,6 +87,11 @@ if [ "${avail_kb:-999999999}" -lt 1800000 ]; then
   add_event "auto-clean temp/cache (free_kb=$(df -P /data 2>/dev/null | awk 'NR==2{print $4}'))"
 fi
 
+# 6b. Hydra Mesh head agent (run inside proot so synced folder writes succeed)
+if [ -f "$HOME/bin/hydra_mesh.py" ]; then
+  timeout 25 proot-distro login ubuntu -- python3 /data/data/com.termux/files/home/bin/hydra_mesh.py --root /root/.config/opencode/hydra-mesh agent --once --head oneplus-13t >/dev/null 2>&1 || add_event "WARN mesh agent failed"
+fi
+
 summary="sshd=$sshd_ok proxy=$proxy_ok syncthing=$syn_ok tailscale_daemon=$ts_ok tunnel=$tunnel_ok inet=$inet_ok"
 prev=""
 [ -f "$STATE" ] && prev=$(cat "$STATE" 2>/dev/null || true)
