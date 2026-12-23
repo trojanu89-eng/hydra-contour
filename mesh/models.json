@@ -25,15 +25,6 @@
                       "transport":  "local relay 127.0.0.1:11908"
                   },
                   {
-                      "id":  "cerebras",
-                      "provider":  "cerebras",
-                      "models":  [
-                                     "gpt-oss-120b",
-                                     "qwen-3.8-27b"
-                                 ],
-                      "cost":  "free-tier"
-                  },
-                  {
                       "id":  "cloudflare",
                       "provider":  "cloudflare",
                       "models":  [
@@ -52,25 +43,6 @@
                       "cost":  "free-tier"
                   },
                   {
-                      "id":  "cohere",
-                      "provider":  "cohere",
-                      "models":  [
-                                     "command-r",
-                                     "command-r-plus"
-                                 ],
-                      "cost":  "free-tier"
-                  },
-                  {
-                      "id":  "fcm-local",
-                      "provider":  "fcm",
-                      "base":  "http://127.0.0.1:19280/v1",
-                      "models":  [
-                                     "fcm:free"
-                                 ],
-                      "cost":  "free-router",
-                      "transport":  "phone proot/relay"
-                  },
-                  {
                       "id":  "ollama-local",
                       "provider":  "ollama-local",
                       "base":  "http://127.0.0.1:11434/v1",
@@ -78,16 +50,6 @@
                                      "qwen2.5-coder:1.5b"
                                  ],
                       "cost":  "local-offline"
-                  },
-                  {
-                      "id":  "g4f-local",
-                      "provider":  "g4f-local",
-                      "base":  "http://127.0.0.1:1337/v1",
-                      "models":  [
-                                     "gpt-4o",
-                                     "deepseek-r1"
-                                 ],
-                      "cost":  "free-local"
                   }
               ]
 }

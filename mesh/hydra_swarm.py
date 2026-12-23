@@ -33,13 +33,21 @@ def ssh(host, cmd, timeout=20):
     exe = "ssh.exe" if os.name == "nt" else "ssh"
     return run([exe, "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", host, cmd], timeout)
 
+def _api_ssl_context():
+    ca = os.environ.get("HYDRA_API_CA") or os.path.join(default_root(), "api.crt")
+    if os.path.exists(ca):
+        ctx = ssl.create_default_context(cafile=ca)
+        return ctx
+    # Fallback only when pinned cert is not available
+    return ssl._create_unverified_context()
+
 def api_call(path, token=None, method="GET", body=None, timeout=15, skip_verify=True):
     url = API + path
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
     if token: req.add_header("Authorization", "Bearer " + token)
     if data is not None: req.add_header("Content-Type", "application/json")
-    ctx = ssl._create_unverified_context() if skip_verify else None
+    ctx = _api_ssl_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
             return r.status, r.read().decode("utf-8", "replace")
@@ -67,7 +75,6 @@ def curl_trace(proxy=None):
 # ---------------- checks ----------------
 def chk_healthz():
     rc, out = api_call("/healthz", timeout=8)
-    ok = rc == 200 and '"ok": true' in out.replace('": true', '": true') or (rc == 200 and '"ok":true' in out)
     return {"name": "api_healthz", "ok": rc == 200 and ('"ok"' in out), "detail": ("HTTP %s" % rc), "critical": True}
 
 def chk_api_auth():

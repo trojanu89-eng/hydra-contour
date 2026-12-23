@@ -47,12 +47,15 @@ proot-distro login ubuntu -- python3 /data/data/com.termux/files/home/bin/hydra_
   туннель, модели, vault) за ~8 секунд, отчёт в `hydra-mesh/test-report.json` (см. `mesh/SWARM.md`).
 
 ## HTTPS API (hydra:18555)
+Публично доступны только минимальные `/healthz`, `/status.json` (число активных голов) и `/` (ONLINE/OFFLINE, без имён и ролей).
+Детальные `/v1/*` требуют Bearer-токен. Сертификат API лежит в `hydra-mesh/api.crt` (SAN IP 192.177.26.105, TLS ≥1.2) — клиенты проверяют его:
 ```bash
-curl -k -H "Authorization: Bearer <токен>" https://192.177.26.105:18555/v1/status
-curl -k -H "Authorization: Bearer <токен>" https://192.177.26.105:18555/v1/nodes
-curl -k -X POST -H "Authorization: Bearer <токен>" -H "Content-Type: application/json" \
+curl --cacert ~/.config/opencode/hydra-mesh/api.crt -H "Authorization: Bearer <токен>" https://192.177.26.105:18555/v1/status
+curl --cacert ~/.config/opencode/hydra-mesh/api.crt -H "Authorization: Bearer <токен>" https://192.177.26.105:18555/v1/nodes
+curl --cacert ~/.config/opencode/hydra-mesh/api.crt -X POST -H "Authorization: Bearer <токен>" -H "Content-Type: application/json" \
   -d '{"target":"desktop-abnti97","action":"ping","wait":60}' https://192.177.26.105:18555/v1/send
 ```
+Telegram/браузер покажет предупреждение самоподписанного сертификата — для API-клиентов используется `api.crt`; `hydra_swarm.py` проверяет сертификат автоматически.
 Для `hydra-vps` API выполняет действие сразу; для остальных голов задание кладётся в `inbox` и результат
 возвращается через `outbox` после синхронизации (обычно 10–60 с). Если голова офлайн — задание остаётся в inbox
 и выполнится при её возвращении (автономная доставка).

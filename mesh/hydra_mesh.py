@@ -5,7 +5,7 @@
 - Every job/result is HMAC-SHA256 signed.
 - Works on Windows, Linux and Termux (stdlib only + openssl CLI).
 """
-import argparse, base64, hashlib, hmac, json, os, platform, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse
+import argparse, base64, hashlib, hmac, json, os, platform, re, secrets, shutil, socket, ssl, subprocess, sys, tempfile, threading, time, urllib.parse
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -117,10 +117,11 @@ class Mesh:
     def submit(self, target, action, payload, wait=30):
         jid = datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(4)
         created = self.now()
+        exp = int(time.time()) + 300
         penc = self.enc(json.dumps(payload, ensure_ascii=False))
-        body = "%s|%s|%s|%s|%s" % (jid, target, action, penc, created)
+        body = "%s|%s|%s|%s|%s|%d" % (jid, target, action, penc, created, exp)
         job = {"id": jid, "target": target, "action": action, "payload_enc": penc,
-               "created": created, "sig": self.sign(body), "from": socket.gethostname()}
+               "created": created, "exp": exp, "sig": self.sign(body), "from": socket.gethostname()}
         self._write_atomic(os.path.join(self.inbox, jid + ".job"), json.dumps(job, ensure_ascii=False, indent=2))
         if wait and wait > 0:
             return self.wait_result(jid, wait)
@@ -245,12 +246,26 @@ class Mesh:
             path = os.path.join(self.inbox, fn)
             try:
                 job = json.load(open(path, "r", encoding="utf-8"))
+                jid = job.get("id", "")
+                if not re.match(r"^[0-9]{8}-[0-9]{6}-[0-9a-f]{8}$", str(jid)):
+                    try: os.remove(path)
+                    except Exception: pass
+                    continue
             except Exception:
                 continue
             target = job.get("target", "")
             if target not in (head, "*", "all"):
                 continue
             body = "%s|%s|%s|%s|%s" % (job.get("id"), job.get("target"), job.get("action"), job.get("payload_enc"), job.get("created"))
+            if job.get("exp") is not None:
+                try:
+                    if int(job["exp"]) < time.time():
+                        try: os.remove(path)
+                        except Exception: pass
+                        continue
+                except Exception:
+                    continue
+                body = body + "|" + str(job.get("exp"))
             if not self.verify(body, job.get("sig")):
                 # signed by another mesh key: leave for owner if target wildcard, else drop
                 if target == head:
@@ -276,16 +291,25 @@ class Mesh:
             processed += 1
         return processed
 
-    # Vault (encrypted at rest with mesh key via openssl)
+    # Vault (encrypted with AES-256-CBC + HMAC-SHA256 encrypt-then-MAC)
     def _vault_load(self):
         if not os.path.exists(self.vaultfile):
             return {}
         try:
-            return json.loads(self.dec(open(self.vaultfile, "r", encoding="utf-8").read().strip()))
+            raw = open(self.vaultfile, "r", encoding="utf-8").read().strip()
+            obj = json.loads(raw)
+            if isinstance(obj, dict) and obj.get("v") == 2 and "ct" in obj and "mac" in obj:
+                expect = hmac.new(self.key, str(obj["ct"]).encode("utf-8"), hashlib.sha256).hexdigest()
+                if not hmac.compare_digest(expect, str(obj["mac"])):
+                    return {}
+                return json.loads(self.dec(obj["ct"]))
+            return json.loads(self.dec(raw))
         except Exception:
             return {}
     def _vault_save(self, data):
-        self._write_atomic(self.vaultfile, self.enc(json.dumps(data, ensure_ascii=False)))
+        ct = self.enc(json.dumps(data, ensure_ascii=False))
+        mac = hmac.new(self.key, ct.encode("utf-8"), hashlib.sha256).hexdigest()
+        self._write_atomic(self.vaultfile, json.dumps({"v": 2, "ct": ct, "mac": mac}))
     def vault_set(self, key, value):
         d = self._vault_load(); d[key] = value; self._vault_save(d)
     def vault_get(self, key):
@@ -319,7 +343,10 @@ def make_handler(mesh):
         def _auth(self):
             h = self.headers.get("Authorization", "")
             tok = h[7:].strip() if h.lower().startswith("bearer ") else self.headers.get("X-Hydra-Key", "")
-            return hmac.compare_digest(tok, expected)
+            try:
+                return hmac.compare_digest(tok.encode("utf-8"), expected.encode("utf-8"))
+            except Exception:
+                return False
         def _json(self, code, obj):
             b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
@@ -335,28 +362,25 @@ def make_handler(mesh):
             if u.path in ("/", "/status", "/status.json"):
                 hb = mesh.read_heartbeats(); nodes = mesh.nodes()
                 now = datetime.now(timezone.utc)
-                out = []
+                active = 0; total = 0
                 for k, v in nodes.items():
+                    if k == "be3600-router": continue
+                    total += 1
                     h = hb.get(k); age = None
                     if h and h.get("time"):
                         try:
                             t = datetime.strptime(h["time"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
                             age = int((now - t).total_seconds())
                         except Exception: pass
-                    out.append({"name": k, "role": v.get("role"), "online": age is not None and age < 300, "age_s": age})
+                    if age is not None and age < 300: active += 1
                 if u.path == "/status.json":
-                    return self._json(200, {"ok": True, "service": "hydra-mesh", "time": mesh.now(), "nodes": out})
-                rows = "".join("<tr><td>%s</td><td>%s</td><td class=%s>%s</td><td>%s</td></tr>" %
-                               (n["name"], n["role"] or "", "on" if n["online"] else "off",
-                                "ONLINE" if n["online"] else "offline",
-                                ("%ss ago" % n["age_s"]) if n["age_s"] is not None else "no heartbeat") for n in out)
+                    return self._json(200, {"ok": True, "service": "hydra-mesh", "time": mesh.now(), "active_heads": active, "total_heads": total})
                 html = """<!doctype html><html><head><meta charset=utf-8><meta http-equiv=refresh content=30>
 <title>Hydra Mesh Status</title><style>body{background:#0f1115;color:#e6e6e6;font-family:Segoe UI,Arial;padding:24px}
-table{border-collapse:collapse;width:100%%;max-width:820px}td,th{padding:10px 14px;border-bottom:1px solid #2a2f3a;text-align:left}
-.on{color:#38d39f;font-weight:700}.off{color:#ff6b6b;font-weight:700}h1{font-size:22px}</style></head>
-<body><h1>Hydra Mesh — статус контура</h1><p>Обновлено: %s UTC · автообновление 30 с</p>
-<table><tr><th>Голова</th><th>Роль</th><th>Статус</th><th>Heartbeat</th></tr>%s</table>
-<p style="color:#8b93a1;margin-top:18px">Публичная страница без секретов. API: /v1/status (Bearer), /healthz</p></body></html>""" % (mesh.now(), rows)
+.big{font-size:42px;font-weight:700;color:%s;margin:14px 0}a{color:#7aa2f7}h1{font-size:22px}</style></head>
+<body><h1>Hydra Mesh</h1><div class=big>%s</div><p>Active heads: %d / %d</p><p>Updated: %s UTC · auto-refresh 30 s</p>
+<p>Detailed status requires Bearer token via API.</p></body></html>""" % ("#38d39f" if active == total and total > 0 else "#ffb454",
+                                "ONLINE" if active > 0 else "OFFLINE", active, total, mesh.now())
                 b = html.encode("utf-8")
                 self.send_response(200); self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b); return
@@ -383,12 +407,17 @@ table{border-collapse:collapse;width:100%%;max-width:820px}td,th{padding:10px 14
                 return self._json(404, {"error": "not found"})
             try:
                 n = int(self.headers.get("Content-Length", "0"))
+                if n < 0 or n > 65536:
+                    return self._json(413, {"error": "body too large"})
                 req = json.loads(self.rfile.read(n).decode("utf-8"))
             except Exception as e:
                 return self._json(400, {"error": "bad json: " + str(e)})
             target = req.get("target"); action = req.get("action", "ping"); payload = req.get("payload") or {}
             if not target: return self._json(400, {"error": "target required"})
-            wait = int(req.get("wait", 30))
+            try:
+                wait = max(0, min(int(req.get("wait", 30)), 120))
+            except Exception:
+                wait = 30
             if target == "hydra-vps":
                 try:
                     res = mesh.execute_action("hydra-vps", action, payload)
@@ -404,6 +433,10 @@ def cmd_serve(args):
     srv = ThreadingHTTPServer((args.host, args.port), make_handler(mesh))
     if args.cert and args.key:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        try:
+            ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        except Exception:
+            pass
         ctx.load_cert_chain(args.cert, args.key)
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print("Hydra Mesh API listening on %s:%s tls=%s" % (args.host, args.port, bool(args.cert)), flush=True)
@@ -417,7 +450,7 @@ def main():
     sub.add_parser("token")
     sub.add_parser("nodes")
     p = sub.add_parser("send"); p.add_argument("target"); p.add_argument("action", nargs="?", default="ping")
-    p.add_argument("--cmd", dest="command", default=""); p.add_argument("--payload-json", default=""); p.add_argument("--wait", type=int, default=30)
+    p.add_argument("--cmd", dest="command", default=""); p.add_argument("--payload-json", default=""); p.add_argument("--wait", type=int, default=75)
     p = sub.add_parser("agent"); p.add_argument("--head", required=True); p.add_argument("--once", action="store_true"); p.add_argument("--interval", type=int, default=15)
     p = sub.add_parser("serve"); p.add_argument("--host", default="127.0.0.1"); p.add_argument("--port", type=int, default=18555)
     p.add_argument("--cert", default=""); p.add_argument("--key", default="")

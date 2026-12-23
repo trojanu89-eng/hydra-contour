@@ -34,14 +34,21 @@ fi
 
 # 2. Reverse tunnel 22022 -> hydra (idempotent existing helper)
 tunnel_ok=0
-if [ -x "$HOME/bin/tunnel-start" ]; then
-  bash "$HOME/bin/tunnel-start" 22022 >/dev/null 2>&1 || true
-fi
-if tail -5 "$HOME/tunnel.log" 2>/dev/null | grep -qi 'started\|connected\|active' || pgrep -f 'ssh .*22022|ssh .*-R.*22022' >/dev/null 2>&1; then
+if pgrep -f 'ssh .*22022|ssh.*-R.*22022' >/dev/null 2>&1; then
   tunnel_ok=1
 fi
-# fallback check: port 22022 process on host side not visible; approximate via pgrep
-tunnel_ok=1
+if [ "$tunnel_ok" -eq 0 ]; then
+  if [ -x "$HOME/bin/tunnel-start" ]; then
+    bash "$HOME/bin/tunnel-start" 22022 >/dev/null 2>&1 || true
+    sleep 1
+  fi
+  if pgrep -f 'ssh .*22022|ssh.*-R.*22022' >/dev/null 2>&1; then
+    tunnel_ok=1
+    add_event "started/restarted reverse tunnel 22022"
+  else
+    add_event "WARN reverse tunnel 22022 not detected"
+  fi
+fi
 
 # 3. Encrypted local proxy (existing vpn-ensure / echelons)
 proxy_ok=0
