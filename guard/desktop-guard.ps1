@@ -34,6 +34,26 @@ function Disable-OurProxy {
     } catch { }
 }
 
+function Enable-OurProxy {
+    $is = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+    $over = 'localhost;127.*;10.*;172.16.*;172.17.*;172.18.*;172.19.*;172.20.*;172.21.*;172.22.*;172.23.*;172.24.*;172.25.*;172.26.*;172.27.*;172.28.*;172.29.*;172.30.*;172.31.*;192.168.*;<local>'
+    try {
+        Set-ItemProperty -Path $is -Name ProxyEnable -Value 1 -Type DWord -ErrorAction Stop
+        Set-ItemProperty -Path $is -Name ProxyServer -Value '127.0.0.1:20809' -ErrorAction Stop
+        Set-ItemProperty -Path $is -Name ProxyOverride -Value $over -ErrorAction SilentlyContinue
+        try {
+            Add-Type -Namespace HydraGuard -Name WinInet2 -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("wininet.dll")] public static extern bool InternetSetOption(IntPtr h, int o, IntPtr b, int l);
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet=System.Runtime.InteropServices.CharSet.Auto)] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);
+'@ -ErrorAction SilentlyContinue
+            [HydraGuard.WinInet2]::InternetSetOption([IntPtr]::Zero, 39, [IntPtr]::Zero, 0) | Out-Null
+            [HydraGuard.WinInet2]::InternetSetOption([IntPtr]::Zero, 37, [IntPtr]::Zero, 0) | Out-Null
+            $r = [UIntPtr]::Zero
+            [HydraGuard.WinInet2]::SendMessageTimeout([IntPtr]0xffff, 0x001A, [UIntPtr]::Zero, 'Software\Microsoft\Windows\CurrentVersion\Internet Settings', 2, 1000, [ref]$r) | Out-Null
+        } catch { }
+    } catch { }
+}
+
 $events = @()
 
 # 1. Syncthing
@@ -107,6 +127,34 @@ try {
     }
 } catch { }
 
+# 5b. Third-party VPN compatibility (Incy TUN routes 0.0.0.0/1 + 128.0.0.0/1):
+#     when Incy is active, pause our contour system proxy so all apps consistently use Incy;
+#     when Incy is off, restore contour proxy automatically. Ethernet2 metric 10 stays (stable transport for Incy too).
+$incyActive = $false
+try {
+    $incyActive = [bool](Get-NetRoute -ErrorAction SilentlyContinue | Where-Object {
+        $_.DestinationPrefix -in @('0.0.0.0/1','128.0.0.0/1') -and $_.InterfaceAlias -match '(?i)incy|tun'
+    })
+} catch { }
+$incyFlag = Join-Path $logDir 'incy-mode.flag'
+if ($incyActive) {
+    if ($proxyEnabled -eq 1 -and $proxyServer -eq '127.0.0.1:20809') {
+        Disable-OurProxy
+        $proxyEnabled = 0
+        $events += 'Incy TUN active -> contour system proxy paused (all traffic via Incy)'
+    }
+    try { Set-Content -LiteralPath $incyFlag -Value 'incy' -Encoding ASCII -ErrorAction SilentlyContinue } catch { }
+} else {
+    if (Test-Path -LiteralPath $incyFlag) {
+        if ($proxyOk -and $proxyEnabled -ne 1) {
+            Enable-OurProxy
+            $proxyEnabled = 1
+            $events += 'Incy TUN off -> contour system proxy restored'
+        }
+        Remove-Item -LiteralPath $incyFlag -Force -ErrorAction SilentlyContinue
+    }
+}
+
 # 6. Direct internet safety check (bypasses local proxy; uses default route)
 $directCode = ''
 try { $directCode = (& curl.exe -sS -m 6 -o NUL -w '%{http_code}' https://1.1.1.1 2>$null) -join '' } catch { }
@@ -171,7 +219,7 @@ try {
 } catch { }
 
 # 9. Log only on state change + hourly heartbeat
-$summary = "syncthing=$synOk app=$appOk worker=$workerState proxyEnabled=$proxyEnabled proxyOk=$proxyOk proxyIp=$proxyIp directOk=$directOk directHttp=$directCode gateway=$gwOk route=$routeMode wifiSignal=$wifiSig"
+$summary = "syncthing=$synOk app=$appOk worker=$workerState proxyEnabled=$proxyEnabled proxyOk=$proxyOk proxyIp=$proxyIp directOk=$directOk directHttp=$directCode gateway=$gwOk route=$routeMode incy=$incyActive wifiSignal=$wifiSig"
 $prev = ''
 try { if (Test-Path -LiteralPath $stateFile) { $prev = (Get-Content -LiteralPath $stateFile -Raw -ErrorAction SilentlyContinue).Trim() } } catch { }
 $changed = ($summary -ne $prev)
