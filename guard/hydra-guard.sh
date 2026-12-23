@@ -76,6 +76,20 @@ else
   fi
 fi
 
+# 4b. Reverse SSH tunnel port 22022: kill stale sshd tunnel session if handshake does not answer
+if ss -lnt 2>/dev/null | grep -q ':22022 '; then
+  banner=$(timeout 4 bash -c 'exec 3<>/dev/tcp/127.0.0.1/22022; head -c 4 <&3' 2>/dev/null || true)
+  if [[ "$banner" != SSH-* ]]; then
+    tpid=$(ss -lntp 2>/dev/null | grep ':22022 ' | sed -n 's/.*pid=\([0-9][0-9]*\).*/\1/p' | head -1)
+    if [ -n "${tpid:-}" ]; then
+      tcmd=$(ps -p "$tpid" -o cmd= 2>/dev/null || true)
+      case "$tcmd" in
+        *"sshd: tunnel"*) kill "$tpid" 2>/dev/null || true; add_event "killed stale tunnel sshd pid=$tpid" ;;
+      esac
+    fi
+  fi
+fi
+
 # 5. VPS outbound internet check
 net_ok=0
 trace=$(curl -sS -m 8 https://1.1.1.1/cdn-cgi/trace 2>/dev/null || true)

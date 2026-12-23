@@ -27,6 +27,15 @@ def default_root():
     home = os.path.expanduser("~")
     return os.path.join(home, ".config", "opencode", "hydra-mesh")
 
+def default_key_file():
+    env = os.environ.get("HYDRA_MESH_KEY_FILE")
+    if env:
+        return os.path.abspath(os.path.expanduser(env))
+    if os.name == "nt":
+        base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "hydra-contour", "secrets", "mesh.key")
+    return "/etc/hydra-mesh/mesh.key"
+
 def openssl_bin():
     for p in (os.environ.get("HYDRA_OPENSSL"), shutil.which("openssl"), "/usr/bin/openssl",
               "/data/data/com.termux/files/usr/bin/openssl", r"C:\Program Files\Git\usr\bin\openssl.exe"):
@@ -35,22 +44,28 @@ def openssl_bin():
     raise RuntimeError("openssl not found")
 
 class Mesh:
-    def __init__(self, root=None, create=True):
+    def __init__(self, root=None, create=True, key_file=None):
         self.root = os.path.abspath(root or default_root())
         self.inbox = os.path.join(self.root, "inbox")
         self.outbox = os.path.join(self.root, "outbox")
-        self.keyfile = os.path.join(self.root, "mesh.key")
+        self.keyfile = os.path.abspath(os.path.expanduser(key_file or default_key_file()))
         self.nodesfile = os.path.join(self.root, "nodes.json")
         self.vaultfile = os.path.join(self.root, "vault.enc")
+        old_key = os.path.join(self.root, "mesh.key")
         if create:
-            for d in (self.root, self.inbox, self.outbox):
+            for d in (self.root, self.inbox, self.outbox, os.path.dirname(self.keyfile)):
                 os.makedirs(d, exist_ok=True)
             if not os.path.exists(self.keyfile):
-                self._write_atomic(self.keyfile, secrets.token_hex(32) + "\n")
+                if os.path.exists(old_key):
+                    shutil.copyfile(old_key, self.keyfile)
+                else:
+                    self._write_atomic(self.keyfile, secrets.token_hex(32) + "\n")
                 try: os.chmod(self.keyfile, 0o600)
                 except Exception: pass
             if not os.path.exists(self.nodesfile):
                 self._write_atomic(self.nodesfile, json.dumps({"updated": self.now(), "nodes": DEFAULT_NODES}, ensure_ascii=False, indent=2))
+        if not os.path.exists(self.keyfile) and os.path.exists(old_key):
+            self.keyfile = old_key
         self.keyhex = ""
         if os.path.exists(self.keyfile):
             self.keyhex = open(self.keyfile, "r", encoding="utf-8").read().strip()
