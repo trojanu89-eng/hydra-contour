@@ -121,10 +121,29 @@ try {
     if ($wifiSig -ge 0 -and $wifiSig -lt 25) { $events += "WARN Wi-Fi signal low: $wifiSig%" }
 } catch { }
 
-# 7. BE3600 gateway reachability
+# 7. BE3600 gateway reachability + default-route failover (Ethernet 2 contour <-> Wi-Fi fallback)
 $gwOk = $false
 try { $gwOk = Test-Connection -ComputerName 192.168.2.1 -Count 1 -Quiet -ErrorAction SilentlyContinue } catch { }
 if (-not $gwOk) { $events += 'WARN BE3600 gateway 192.168.2.1 unreachable' }
+$routeMode = 'unknown'
+try {
+    $ethOk = $false
+    if ($gwOk) {
+        $et = (& curl.exe -sS -m 6 --interface 192.168.2.192 https://1.1.1.1/cdn-cgi/trace 2>$null) -join "`n"
+        if ($et -match '(?m)^ip=192\.177\.26\.105\s*$') { $ethOk = $true }
+    }
+    $ipif = Get-NetIPInterface -InterfaceAlias 'Ethernet 2' -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    $metric = if ($ipif) { [int]$ipif.InterfaceMetric } else { 600 }
+    if ($ethOk -and $metric -gt 100) {
+        Set-NetIPInterface -InterfaceAlias 'Ethernet 2' -AddressFamily IPv4 -InterfaceMetric 10 -ErrorAction Stop
+        $events += "ROUTE switched default to Ethernet 2 contour (metric 10)"
+        $routeMode = 'contour'
+    } elseif (-not $ethOk -and $metric -lt 100) {
+        Set-NetIPInterface -InterfaceAlias 'Ethernet 2' -AddressFamily IPv4 -InterfaceMetric 600 -ErrorAction Stop
+        $events += "ROUTE BE3600 contour unhealthy -> fallback to Wi-Fi (Ethernet 2 metric 600)"
+        $routeMode = 'wifi-fallback'
+    } elseif ($ethOk) { $routeMode = 'contour' } else { $routeMode = 'wifi-fallback' }
+} catch { $events += ('ROUTE failover error: ' + $_.Exception.Message) }
 
 # 8. Time skew > 60s -> queue admin resync (throttled)
 try {
@@ -152,7 +171,7 @@ try {
 } catch { }
 
 # 9. Log only on state change + hourly heartbeat
-$summary = "syncthing=$synOk app=$appOk worker=$workerState proxyEnabled=$proxyEnabled proxyOk=$proxyOk proxyIp=$proxyIp directOk=$directOk directHttp=$directCode gateway=$gwOk wifiSignal=$wifiSig"
+$summary = "syncthing=$synOk app=$appOk worker=$workerState proxyEnabled=$proxyEnabled proxyOk=$proxyOk proxyIp=$proxyIp directOk=$directOk directHttp=$directCode gateway=$gwOk route=$routeMode wifiSignal=$wifiSig"
 $prev = ''
 try { if (Test-Path -LiteralPath $stateFile) { $prev = (Get-Content -LiteralPath $stateFile -Raw -ErrorAction SilentlyContinue).Trim() } } catch { }
 $changed = ($summary -ne $prev)
