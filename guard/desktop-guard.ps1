@@ -193,6 +193,30 @@ try {
     } elseif ($ethOk) { $routeMode = 'contour' } else { $routeMode = 'wifi-fallback' }
 } catch { $events += ('ROUTE failover error: ' + $_.Exception.Message) }
 
+# 7a. Keep management host route to hydra public IP pinned via Wi-Fi gateway.
+#     The default route may point into the BE3600 AWG tunnel (whose remote endpoint is this same IP),
+#     so SSH/Mesh-API/Syncthing to 192.177.26.105 must bypass the tunnel or they loop and time out.
+try {
+    $wifiIp = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object {
+        $_.InterfaceAlias -match 'Беспроводная' -and $_.IPAddress -notmatch '^(169\.254\.|127\.)'
+    } | Select-Object -First 1
+    if ($wifiIp) {
+        $wifiIdx = [int]$wifiIp.InterfaceIndex
+        $wifiDef = Get-NetRoute -DestinationPrefix '0.0.0.0/0' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+            Where-Object { $_.InterfaceIndex -eq $wifiIdx -and $_.NextHop -notmatch '^(0\.0\.0\.0|)$' } | Select-Object -First 1
+        if ($wifiDef) {
+            $wifiGw = $wifiDef.NextHop
+            $hostRoute = Get-NetRoute -DestinationPrefix '192.177.26.105/32' -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Where-Object { $_.InterfaceIndex -eq $wifiIdx -and $_.NextHop -eq $wifiGw -and $_.State -ne 'Invalid' } | Select-Object -First 1
+            if (-not $hostRoute) {
+                & route.exe delete 192.177.26.105 mask 255.255.255.255 2>$null | Out-Null
+                & route.exe -p add 192.177.26.105 mask 255.255.255.255 $wifiGw metric 1 if $wifiIdx 2>$null | Out-Null
+                $events += "ROUTE host 192.177.26.105 pinned via Wi-Fi $wifiGw (if $wifiIdx)"
+            }
+        }
+    }
+} catch { $events += ('ROUTE host pin error: ' + $_.Exception.Message) }
+
 # 8. Time skew > 60s -> queue admin resync (throttled)
 try {
     $skew = 0
